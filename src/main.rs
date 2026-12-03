@@ -5,6 +5,9 @@ use std::borrow::Cow;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
+
+mod watch;
 
 const USER_AGENT: &str = concat!(
     "aoc-cli/",
@@ -47,6 +50,20 @@ enum Commands {
     Preview { day: Option<u32> },
     /// Print out the entire input for the given day
     Print { day: Option<u32> },
+    /// Rerun this day's solution whenever it or its input changes, showing the output full-screen
+    Watch {
+        day: Option<u32>,
+        /// Memory limit per run, like 8G or 512M (bare numbers are GiB), or `none`.
+        /// Defaults to min(total RAM / 2, available RAM * 3/4)
+        #[arg(long, value_name = "SIZE", value_parser = watch::parse_mem_size)]
+        mem: Option<watch::MemSize>,
+        /// Stop runs that take longer than this, like 30s or 5m
+        #[arg(long, value_name = "DURATION", value_parser = watch::parse_timeout)]
+        timeout: Option<Duration>,
+        /// Start with the example input (input/<year>/<day>.example.txt) instead of the puzzle input
+        #[arg(short, long)]
+        example: bool,
+    },
 }
 
 impl Commands {
@@ -57,7 +74,8 @@ impl Commands {
             | Commands::Run { day }
             | Commands::Get { day }
             | Commands::Preview { day }
-            | Commands::Print { day } => *day,
+            | Commands::Print { day }
+            | Commands::Watch { day, .. } => *day,
         }
     }
 }
@@ -110,6 +128,14 @@ impl Workspace {
             .join("input")
             .join(puzzle.year.to_string())
             .join(format!("{}.txt", puzzle.day))
+    }
+
+    /// Example input from the puzzle text, for `aoc watch --example`
+    fn example_path(&self, puzzle: &Puzzle) -> PathBuf {
+        self.root
+            .join("input")
+            .join(puzzle.year.to_string())
+            .join(format!("{}.example.txt", puzzle.day))
     }
 
     fn read_input(&self, puzzle: &Puzzle) -> anyhow::Result<String> {
@@ -204,6 +230,20 @@ fn main() -> anyhow::Result<()> {
         }
         Commands::Preview { .. } => preview_puzzle(&workspace, &puzzle),
         Commands::Print { .. } => print_puzzle(&workspace, &puzzle),
+        Commands::Watch {
+            mem,
+            timeout,
+            example,
+            ..
+        } => watch::watch(
+            &workspace,
+            &puzzle,
+            watch::Options {
+                mem,
+                timeout,
+                example,
+            },
+        ),
     }
 }
 
